@@ -1,11 +1,11 @@
 [package]
 name = "gqltool"
-version = "0.6.1"
+version = "0.6.2"
 edition = "2024"
 description = "Tool to interact with and explore GraphQL APIs"
-authors = ["Fabian Affolter <fabian@affolter-engineering.ch>"]
+authors = ["Fabian Affolter <fabian@inradii.tech>"]
 license = "MIT"
-repository = "https://github.com/affolter-engineering/gqltool"
+repository = "https://github.com/inradii/gqltool"
 keywords = ["graphql", "api", "cli", "query"]
 categories = ["command-line-utilities", "web-programming::http-client"]
 

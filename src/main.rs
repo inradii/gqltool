@@ -10,7 +10,7 @@ use serde_json::Value;
 const BANNER: &str = concat!(
     "\nGraphQL Tool (gqltool) ",
     env!("CARGO_PKG_VERSION"),
-    " - (c)  https://affolter-engineering.ch\n"
+    " - (c)  inradii technologies\n"
 );
 
 const INTROSPECTION_QUERY: &str = r#"query IntrospectionQuery {
