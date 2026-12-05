@@ -69,20 +69,14 @@ pub fn detect_engine(
     }
     for e in errors {
         let msg = &e.message;
-        if let Some(ref ext) = e.extensions {
-            if let Some(code) = ext.get("code").and_then(|c| c.as_str()) {
-                if code.starts_with("HC") {
-                    return Fingerprint {
-                        engine: "Hot Chocolate",
-                        confidence: "high",
-                    };
-                }
-                if matches!(code, "GRAPHQL_VALIDATION_FAILED" | "BAD_USER_INPUT") {
-                    return Fingerprint {
-                        engine: "Apollo Server",
-                        confidence: "high",
-                    };
-                }
+        if let Some(ref ext) = e.extensions
+            && let Some(code) = ext.get("code").and_then(|c| c.as_str())
+        {
+            if code.starts_with("HC") {
+                return Fingerprint { engine: "Hot Chocolate", confidence: "high" };
+            }
+            if matches!(code, "GRAPHQL_VALIDATION_FAILED" | "BAD_USER_INPUT") {
+                return Fingerprint { engine: "Apollo Server", confidence: "high" };
             }
         }
         if msg.contains("not found in type:") {
