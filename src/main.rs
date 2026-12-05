@@ -215,7 +215,10 @@ fn colorize_json(value: &Value, depth: usize) -> String {
         Value::Null => "null".red().dimmed().to_string(),
         Value::Bool(b) => b.to_string().magenta().bold().to_string(),
         Value::Number(n) => n.to_string().yellow().to_string(),
-        Value::String(s) => serde_json::to_string(s).unwrap_or_default().green().to_string(),
+        Value::String(s) => serde_json::to_string(s)
+            .unwrap_or_default()
+            .green()
+            .to_string(),
         Value::Array(arr) if arr.is_empty() => "[]".to_string(),
         Value::Array(arr) => {
             let items = arr
@@ -258,13 +261,13 @@ fn print_errors(errors: &[GqlError]) {
     println!("  {}", "Errors:".red().bold());
     for e in errors {
         println!("  {} {}", "->".red(), e.message.red());
-        if let Some(ref locs) = e.locations {
-            if let Some(arr) = locs.as_array() {
-                for loc in arr {
-                    let line = loc.get("line").and_then(|l| l.as_u64()).unwrap_or(0);
-                    let col = loc.get("column").and_then(|c| c.as_u64()).unwrap_or(0);
-                    println!("    {} line {}, column {}", "at".dimmed(), line, col);
-                }
+        if let Some(ref locs) = e.locations
+            && let Some(arr) = locs.as_array()
+        {
+            for loc in arr {
+                let line = loc.get("line").and_then(|l| l.as_u64()).unwrap_or(0);
+                let col = loc.get("column").and_then(|c| c.as_u64()).unwrap_or(0);
+                println!("    {} line {}, column {}", "at".dimmed(), line, col);
             }
         }
         if let Some(ref path) = e.path {
@@ -341,7 +344,8 @@ fn print_type_group(user_types: &[&Value], kind: &str, label: &str) {
                                     .map(|a| {
                                         let aname =
                                             a.get("name").and_then(|n| n.as_str()).unwrap_or("");
-                                        let atype = a.get("type").map(type_ref_str).unwrap_or_default();
+                                        let atype =
+                                            a.get("type").map(type_ref_str).unwrap_or_default();
                                         format!("{}: {}", aname, atype)
                                     })
                                     .collect();
@@ -562,10 +566,7 @@ async fn main() -> Result<()> {
             .parse()
             .unwrap(),
     );
-    header_map.insert(
-        reqwest::header::ACCEPT,
-        "application/json".parse().unwrap(),
-    );
+    header_map.insert(reqwest::header::ACCEPT, "application/json".parse().unwrap());
 
     if let Some(ref token) = args.token {
         header_map.insert(
@@ -622,7 +623,11 @@ async fn main() -> Result<()> {
     };
 
     if !args.quiet {
-        let mode = if args.introspect { "introspect" } else { "query" };
+        let mode = if args.introspect {
+            "introspect"
+        } else {
+            "query"
+        };
         println!("\n{} {}", mode.bold(), args.endpoint.bold());
     }
 
