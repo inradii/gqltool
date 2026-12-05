@@ -1,3 +1,4 @@
+mod fingerprint;
 mod introspect;
 
 use std::{fs, time::Instant};
@@ -82,6 +83,10 @@ struct Args {
     /// Suppress banner and informational output
     #[arg(short, long)]
     quiet: bool,
+
+    /// Fingerprint the GraphQL server engine
+    #[arg(long, conflicts_with_all = ["query", "file", "introspect"])]
+    fingerprint: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -264,7 +269,7 @@ async fn main() -> Result<()> {
         print!("{}", BANNER);
     }
 
-    if args.query.is_none() && args.file.is_none() && !args.introspect {
+    if args.query.is_none() && args.file.is_none() && !args.introspect && !args.fingerprint {
         eprintln!(
             "{}: one of --query, --file, or --introspect is required",
             "error".red().bold()
@@ -318,6 +323,30 @@ async fn main() -> Result<()> {
     }
 
     let client = builder.build()?;
+
+    if args.fingerprint {
+        if !args.quiet {
+            println!("\n{} {}", "fingerprint".bold(), args.endpoint.bold());
+        }
+        match fingerprint::probe(&client, &args.endpoint).await {
+            Ok((errors, headers, status, time_ms)) => {
+                if !args.quiet {
+                    let status_display = match status {
+                        200..=299 => status.to_string().green().bold(),
+                        300..=399 => status.to_string().cyan(),
+                        400..=499 => status.to_string().yellow(),
+                        500..=599 => status.to_string().red().bold(),
+                        _ => "ERR".to_string().red().bold(),
+                    };
+                    println!("Status: {}\nTime:   {} ms", status_display, time_ms);
+                }
+                let fp = fingerprint::detect_engine(&errors, &headers, status);
+                fingerprint::print_fingerprint(&fp, &errors);
+            }
+            Err(e) => eprintln!("{}: {}", "error".red().bold(), e),
+        }
+        return Ok(());
+    }
 
     // Resolve the query string
     let query_str = if args.introspect {
