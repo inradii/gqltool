@@ -337,7 +337,11 @@ async fn main() -> Result<()> {
     };
 
     if !args.quiet {
-        let mode = if args.introspect { "introspect" } else { "query" };
+        let mode = if args.introspect {
+            "introspect"
+        } else {
+            "query"
+        };
         println!("\n{} {}", mode.bold(), args.endpoint.bold());
     }
 
