@@ -1,3 +1,5 @@
+mod introspect;
+
 use std::{fs, time::Instant};
 
 use anyhow::{Context, Result};
@@ -10,47 +12,8 @@ use serde_json::Value;
 const BANNER: &str = concat!(
     "\nGraphQL Tool (gqltool) ",
     env!("CARGO_PKG_VERSION"),
-    " - (c)  inradii technologies\n"
+    " - (c) inradii technologies\n"
 );
-
-const INTROSPECTION_QUERY: &str = r#"query IntrospectionQuery {
-  __schema {
-    queryType { name }
-    mutationType { name }
-    subscriptionType { name }
-    types {
-      kind
-      name
-      description
-      fields(includeDeprecated: true) {
-        name
-        description
-        args {
-          name
-          type { ...TypeRef }
-          defaultValue
-        }
-        type { ...TypeRef }
-        isDeprecated
-        deprecationReason
-      }
-      inputFields {
-        name
-        type { ...TypeRef }
-        defaultValue
-      }
-      enumValues(includeDeprecated: true) {
-        name
-        isDeprecated
-      }
-      possibleTypes { name }
-    }
-  }
-}
-fragment TypeRef on __Type {
-  kind name
-  ofType { kind name ofType { kind name ofType { kind name } } }
-}"#;
 
 #[derive(Parser, Debug)]
 #[command(
@@ -122,42 +85,42 @@ struct Args {
 }
 
 #[derive(Debug, Serialize)]
-struct GqlRequest {
-    query: String,
+pub struct GqlRequest {
+    pub query: String,
     #[serde(skip_serializing_if = "Option::is_none")]
-    variables: Option<Value>,
+    pub variables: Option<Value>,
     #[serde(rename = "operationName", skip_serializing_if = "Option::is_none")]
-    operation_name: Option<String>,
+    pub operation_name: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Serialize, Clone)]
-struct GqlError {
-    message: String,
+pub struct GqlError {
+    pub message: String,
     #[serde(skip_serializing_if = "Option::is_none")]
-    locations: Option<Value>,
+    pub locations: Option<Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    path: Option<Value>,
+    pub path: Option<Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    extensions: Option<Value>,
+    pub extensions: Option<Value>,
 }
 
 #[derive(Debug, Deserialize, Serialize, Clone)]
-struct GqlResponse {
+pub struct GqlResponse {
     #[serde(skip_serializing_if = "Option::is_none")]
-    data: Option<Value>,
+    pub data: Option<Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    errors: Option<Vec<GqlError>>,
+    pub errors: Option<Vec<GqlError>>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    extensions: Option<Value>,
+    pub extensions: Option<Value>,
 }
 
 #[derive(Debug, Serialize, Clone)]
-struct QueryResult {
-    endpoint: String,
-    status: u16,
-    time_ms: u128,
-    response: Option<GqlResponse>,
-    error: Option<String>,
+pub struct QueryResult {
+    pub endpoint: String,
+    pub status: u16,
+    pub time_ms: u128,
+    pub response: Option<GqlResponse>,
+    pub error: Option<String>,
 }
 
 async fn execute(
@@ -207,7 +170,6 @@ async fn execute(
     }
 }
 
-/// Quickly colorizes a JSON value for pretty printing with indentation and syntax highlighting.
 fn colorize_json(value: &Value, depth: usize) -> String {
     let pad = "  ".repeat(depth);
     let inner = "  ".repeat(depth + 1);
@@ -243,251 +205,6 @@ fn colorize_json(value: &Value, depth: usize) -> String {
     }
 }
 
-/// Returns a string representation of a GraphQL type reference, handling nested types like NON_NULL and LIST.
-fn type_ref_str(t: &Value) -> String {
-    let kind = t.get("kind").and_then(|k| k.as_str()).unwrap_or("");
-    let name = t.get("name").and_then(|n| n.as_str()).unwrap_or("");
-    let of_type = t.get("ofType");
-    match kind {
-        "NON_NULL" => format!("{}!", of_type.map(type_ref_str).unwrap_or_default()),
-        "LIST" => format!("[{}]", of_type.map(type_ref_str).unwrap_or_default()),
-        _ => name.to_string(),
-    }
-}
-
-/// Prints a list of GraphQL errors with their messages, locations and paths.
-fn print_errors(errors: &[GqlError]) {
-    println!();
-    println!("  {}", "Errors:".red().bold());
-    for e in errors {
-        println!("  {} {}", "->".red(), e.message.red());
-        if let Some(ref locs) = e.locations
-            && let Some(arr) = locs.as_array()
-        {
-            for loc in arr {
-                let line = loc.get("line").and_then(|l| l.as_u64()).unwrap_or(0);
-                let col = loc.get("column").and_then(|c| c.as_u64()).unwrap_or(0);
-                println!("    {} line {}, column {}", "at".dimmed(), line, col);
-            }
-        }
-        if let Some(ref path) = e.path {
-            println!("    {} {}", "path:".dimmed(), path);
-        }
-    }
-}
-
-/// Prints a group of GraphQL types of a specific kind (OBJECT, INPUT_OBJECT, SCALAR, etc.) with their names and descriptions.
-fn print_type_group(user_types: &[&Value], kind: &str, label: &str) {
-    let group: Vec<&Value> = user_types
-        .iter()
-        .copied()
-        .filter(|t| t.get("kind").and_then(|k| k.as_str()) == Some(kind))
-        .collect();
-
-    if group.is_empty() {
-        return;
-    }
-
-    println!();
-    println!("{} ({})", label.bold(), group.len().to_string().dimmed());
-
-    for t in group {
-        let name = t.get("name").and_then(|n| n.as_str()).unwrap_or("");
-        let desc = t
-            .get("description")
-            .and_then(|d| d.as_str())
-            .filter(|d| !d.is_empty());
-
-        let name_colored = match kind {
-            "OBJECT" => name.green().bold().to_string(),
-            "INPUT_OBJECT" => name.yellow().bold().to_string(),
-            "SCALAR" => name.cyan().bold().to_string(),
-            "ENUM" => name.magenta().bold().to_string(),
-            "INTERFACE" => name.blue().bold().to_string(),
-            "UNION" => name.white().bold().to_string(),
-            _ => name.normal().to_string(),
-        };
-
-        print!("  {}", name_colored);
-        if let Some(d) = desc {
-            let short = if d.len() > 70 { &d[..70] } else { d };
-            print!("  {}", short.dimmed());
-        }
-        println!();
-
-        match kind {
-            "OBJECT" | "INTERFACE" => {
-                if let Some(fields) = t.get("fields").and_then(|f| f.as_array()) {
-                    for field in fields {
-                        let fname = field.get("name").and_then(|n| n.as_str()).unwrap_or("");
-                        let ftype = field.get("type").map(type_ref_str).unwrap_or_default();
-                        let deprecated = field
-                            .get("isDeprecated")
-                            .and_then(|d| d.as_bool())
-                            .unwrap_or(false);
-
-                        if deprecated {
-                            println!(
-                                "    {} {}: {} {}",
-                                "·".dimmed(),
-                                fname.strikethrough().dimmed(),
-                                ftype.as_str().cyan().dimmed(),
-                                "(deprecated)".yellow().dimmed()
-                            );
-                        } else {
-                            let args = field.get("args").and_then(|a| a.as_array());
-                            let has_args = args.map(|a| !a.is_empty()).unwrap_or(false);
-                            if has_args {
-                                let arg_strs: Vec<String> = args
-                                    .unwrap()
-                                    .iter()
-                                    .map(|a| {
-                                        let aname =
-                                            a.get("name").and_then(|n| n.as_str()).unwrap_or("");
-                                        let atype =
-                                            a.get("type").map(type_ref_str).unwrap_or_default();
-                                        format!("{}: {}", aname, atype)
-                                    })
-                                    .collect();
-                                println!(
-                                    "    {} {}({}): {}",
-                                    "·".dimmed(),
-                                    fname.white(),
-                                    arg_strs.join(", ").dimmed(),
-                                    ftype.as_str().cyan()
-                                );
-                            } else {
-                                println!(
-                                    "    {} {}: {}",
-                                    "·".dimmed(),
-                                    fname.white(),
-                                    ftype.as_str().cyan()
-                                );
-                            }
-                        }
-                    }
-                }
-            }
-            "ENUM" => {
-                if let Some(values) = t.get("enumValues").and_then(|v| v.as_array()) {
-                    for val in values {
-                        let vname = val.get("name").and_then(|n| n.as_str()).unwrap_or("");
-                        let deprecated = val
-                            .get("isDeprecated")
-                            .and_then(|d| d.as_bool())
-                            .unwrap_or(false);
-                        if deprecated {
-                            println!("    {} {}", "·".dimmed(), vname.strikethrough().dimmed());
-                        } else {
-                            println!("    {} {}", "·".dimmed(), vname.magenta());
-                        }
-                    }
-                }
-            }
-            "INPUT_OBJECT" => {
-                if let Some(fields) = t.get("inputFields").and_then(|f| f.as_array()) {
-                    for field in fields {
-                        let fname = field.get("name").and_then(|n| n.as_str()).unwrap_or("");
-                        let ftype = field.get("type").map(type_ref_str).unwrap_or_default();
-                        let default = field.get("defaultValue").and_then(|d| d.as_str());
-                        if let Some(def) = default {
-                            println!(
-                                "    {} {}: {} = {}",
-                                "·".dimmed(),
-                                fname.white(),
-                                ftype.as_str().cyan(),
-                                def.yellow()
-                            );
-                        } else {
-                            println!(
-                                "    {} {}: {}",
-                                "·".dimmed(),
-                                fname.white(),
-                                ftype.as_str().cyan()
-                            );
-                        }
-                    }
-                }
-            }
-            _ => {}
-        }
-    }
-}
-
-/// Prints the GraphQL schema from the introspection query result, including root types and user-defined types.
-fn print_schema(result: &QueryResult) {
-    if let Some(ref e) = result.error {
-        println!("  {}: {}", "error".red().bold(), e);
-        return;
-    }
-
-    let resp = match &result.response {
-        Some(r) => r,
-        None => {
-            println!("  {}", "no response received".red());
-            return;
-        }
-    };
-
-    if let Some(ref errors) = resp.errors {
-        print_errors(errors);
-        return;
-    }
-
-    let schema = match resp.data.as_ref().and_then(|d| d.get("__schema")) {
-        Some(s) => s,
-        None => {
-            println!("  {}", "introspection data not found in response".red());
-            return;
-        }
-    };
-
-    println!();
-    println!("{}", "Schema".bold().underline());
-    println!();
-
-    let root = |field: &str| {
-        schema
-            .get(field)
-            .and_then(|t| t.get("name"))
-            .and_then(|n| n.as_str())
-    };
-    if let Some(name) = root("queryType") {
-        println!("{:22} {}", "Query type:", name.green().bold());
-    }
-    if let Some(name) = root("mutationType") {
-        println!("{:22} {}", "Mutation type:", name.yellow().bold());
-    }
-    if let Some(name) = root("subscriptionType") {
-        println!("{:22} {}", "Subscription type:", name.cyan().bold());
-    }
-
-    let types = match schema.get("types").and_then(|t| t.as_array()) {
-        Some(t) => t,
-        None => return,
-    };
-
-    let user_types: Vec<&Value> = types
-        .iter()
-        .filter(|t| {
-            t.get("name")
-                .and_then(|n| n.as_str())
-                .map(|n| !n.starts_with("__"))
-                .unwrap_or(false)
-        })
-        .collect();
-
-    print_type_group(&user_types, "OBJECT", "Objects");
-    print_type_group(&user_types, "INTERFACE", "Interfaces");
-    print_type_group(&user_types, "UNION", "Unions");
-    print_type_group(&user_types, "INPUT_OBJECT", "Input Types");
-    print_type_group(&user_types, "ENUM", "Enums");
-    print_type_group(&user_types, "SCALAR", "Scalars");
-
-    println!();
-}
-
-/// Prints the result of a GraphQL query, optionally showing only the data section if `data_only` is true.
 fn print_query_result(result: &QueryResult, data_only: bool) {
     println!();
 
@@ -498,7 +215,7 @@ fn print_query_result(result: &QueryResult, data_only: bool) {
 
     if let Some(ref resp) = result.response {
         if let Some(ref errors) = resp.errors {
-            print_errors(errors);
+            introspect::print_errors(errors);
         }
 
         if data_only {
@@ -512,13 +229,11 @@ fn print_query_result(result: &QueryResult, data_only: bool) {
     }
 }
 
-/// Saves the GraphQL query result as a JSON file at the specified path.
 fn save_json(result: &QueryResult, path: &str) -> Result<()> {
     let json = serde_json::to_string_pretty(result)?;
     fs::write(path, json).with_context(|| format!("failed to write JSON to {path}"))
 }
 
-/// Saves the GraphQL query result as a human-readable text file at the specified path.
 fn save_text(result: &QueryResult, path: &str) -> Result<()> {
     let sep = "=".repeat(60);
     let mut out = format!("gqltool - GraphQL API Tool\n{sep}\n\n");
@@ -541,7 +256,6 @@ fn save_text(result: &QueryResult, path: &str) -> Result<()> {
     fs::write(path, out).with_context(|| format!("failed to write output to {path}"))
 }
 
-/// Entry point of the application, parses command-line arguments, sets up the HTTP client and executes the GraphQL query or introspection request.
 #[tokio::main]
 async fn main() -> Result<()> {
     let args = Args::parse();
@@ -607,7 +321,7 @@ async fn main() -> Result<()> {
 
     // Resolve the query string
     let query_str = if args.introspect {
-        INTROSPECTION_QUERY.to_string()
+        introspect::INTROSPECTION_QUERY.to_string()
     } else if let Some(ref q) = args.query {
         q.clone()
     } else if let Some(ref f) = args.file {
@@ -623,11 +337,7 @@ async fn main() -> Result<()> {
     };
 
     if !args.quiet {
-        let mode = if args.introspect {
-            "introspect"
-        } else {
-            "query"
-        };
+        let mode = if args.introspect { "introspect" } else { "query" };
         println!("\n{} {}", mode.bold(), args.endpoint.bold());
     }
 
@@ -652,7 +362,7 @@ async fn main() -> Result<()> {
     }
 
     if args.introspect {
-        print_schema(&result);
+        introspect::print_schema(&result);
     } else {
         print_query_result(&result, args.data_only);
     }
@@ -686,60 +396,9 @@ async fn main() -> Result<()> {
     Ok(())
 }
 
-/// Unit tests for various utility functions and features of the GraphQL tool.
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn type_ref_scalar() {
-        let v = serde_json::json!({ "kind": "SCALAR", "name": "String", "ofType": null });
-        assert_eq!(type_ref_str(&v), "String");
-    }
-
-    #[test]
-    fn type_ref_non_null() {
-        let v = serde_json::json!({
-            "kind": "NON_NULL",
-            "name": null,
-            "ofType": { "kind": "SCALAR", "name": "String", "ofType": null }
-        });
-        assert_eq!(type_ref_str(&v), "String!");
-    }
-
-    #[test]
-    fn type_ref_list() {
-        let v = serde_json::json!({
-            "kind": "LIST",
-            "name": null,
-            "ofType": { "kind": "SCALAR", "name": "Int", "ofType": null }
-        });
-        assert_eq!(type_ref_str(&v), "[Int]");
-    }
-
-    #[test]
-    fn type_ref_non_null_list_non_null() {
-        let v = serde_json::json!({
-            "kind": "NON_NULL",
-            "name": null,
-            "ofType": {
-                "kind": "LIST",
-                "name": null,
-                "ofType": {
-                    "kind": "NON_NULL",
-                    "name": null,
-                    "ofType": { "kind": "OBJECT", "name": "User", "ofType": null }
-                }
-            }
-        });
-        assert_eq!(type_ref_str(&v), "[User!]!");
-    }
-
-    #[test]
-    fn introspection_query_contains_schema() {
-        assert!(INTROSPECTION_QUERY.contains("__schema"));
-        assert!(INTROSPECTION_QUERY.contains("TypeRef"));
-    }
 
     #[test]
     fn colorize_null_contains_null() {
