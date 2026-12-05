@@ -2,15 +2,17 @@
 
 Tool to interact with and explore GraphQL APIs. It sends queries or
 mutations to a GraphQL endpoint and displays the response with colorized
-JSON output, schema introspection with type browsing, authentication
-support, and optional JSON or text file output.
+JSON output, schema introspection with type browsing, server engine
+fingerprinting, authentication support and optional JSON or text file
+output.
 
 ## What it does
 
 GraphQL APIs expose a rich type system through introspection and accept
 queries and mutations over HTTP. `gqltool` lets you fire off queries from
-the command line, inspect an API's full schema at a glance, pass variables
-and Bearer tokens, and pipe results into files for further processing.
+the command line, inspect an API's full schema at a glance, identify the
+server engine behind an endpoint, pass variables and Bearer tokens and
+pipe results into files for further processing.
 
 ## Install
 
@@ -74,6 +76,49 @@ gqltool -e <endpoint> [OPTIONS]
 | `-o, --output` | - | Save response as plain text to a file |
 | `-j, --json` | - | Save full response as JSON to a file |
 | `-q, --quiet` | - | Suppress banner and status output |
+| `--fingerprint` | - | Fingerprint the GraphQL server engine |
+
+## Fingerprinting
+
+`--fingerprint` identifies the GraphQL server engine behind an endpoint
+with a single probe request. It sends one intentionally invalid query and
+analyses the error message wording, `extensions.code` fields, and HTTP
+response headers to determine the engine — no sequential probing.
+
+```sh
+gqltool -e https://api.example.com/graphql --fingerprint
+```
+
+Example output:
+
+```text
+fingerprint https://api.example.com/graphql
+Status: 200
+Time:   42 ms
+
+Engine:     Apollo Server
+Confidence: high
+Probe response:
+  · Cannot query field "thisFieldDoesNotExist" on type "Query".
+```
+
+### Detected engines
+
+| Engine | Signal | Confidence |
+| ------ | ------ | ---------- |
+| graphql-go | HTTP 422 response status | high |
+| Hasura | `x-hasura-request-id` header or `"not found in type:"` error | high |
+| Hot Chocolate | `extensions.code` starts with `HC` | high |
+| Apollo Server | `extensions.code` = `GRAPHQL_VALIDATION_FAILED` | high |
+| graphql-ruby | Error contains `"doesn't exist on type"` | high |
+| Sangria | Error contains `"is not a member of"` | high |
+| Juniper | Error contains `"Unknown field "` | high |
+| graphql-core (Python) | Error uses single-quoted field name | medium |
+| Apollo Server | graphql-js error format & `extensions.code` present | medium |
+| graphql-js | Error uses double-quoted field name | low |
+
+Strawberry, Ariadne and Graphene 3+ all use graphql-core under the hood
+and are reported as `graphql-core (Python)`.
 
 ## Examples
 
